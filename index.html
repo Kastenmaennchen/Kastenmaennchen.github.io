@@ -251,6 +251,10 @@ canvas.pad {
   cursor: crosshair;
 }
 .tools { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
+.seg .icon-btn { padding: 5px 10px; line-height: 0; }
+.seg .icon-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.pad-hint, .pad-note { flex-basis: 100%; margin: 0; font-size: .9rem; }
+.admin-form.is-drawing { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); }
 label.drop {
   display: grid;
   place-items: center;
@@ -412,7 +416,7 @@ dialog::backdrop { background: rgba(20, 41, 111, .3); }
 .toast.err { color: var(--red); border-color: var(--red); }
 
 @media (max-width: 820px) {
-  .submit-box, .admin-form, .fig-layout { grid-template-columns: 1fr; }
+  .submit-box, .admin-form, .admin-form.is-drawing, .fig-layout { grid-template-columns: 1fr; }
   .fig-frame { max-width: 360px; }
 }
 @media (max-width: 640px) {
@@ -653,13 +657,19 @@ label.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-col
                 <button type="button" data-tool="pen" aria-pressed="true">Stift</button>
                 <button type="button" data-tool="eraser" aria-pressed="false">Radierer</button>
               </div>
+              <div class="seg" role="group" aria-label="Formen">
+                <button type="button" class="icon-btn" data-tool="line" aria-pressed="false" aria-label="Gerade Linie" title="Gerade Linie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19L20 5"/></svg></button>
+                <button type="button" class="icon-btn" data-tool="half" aria-pressed="false" aria-label="Halbkreis" title="Halbkreis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17a8.5 8.5 0 0 1 17 0"/></svg></button>
+                <button type="button" class="icon-btn" data-tool="circle" aria-pressed="false" aria-label="Kreis" title="Kreis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg></button>
+              </div>
               <div class="seg" role="group" aria-label="Strichstärke">
                 <button type="button" data-size="3" aria-pressed="false">Fein</button>
                 <button type="button" data-size="6" aria-pressed="true">Mittel</button>
                 <button type="button" data-size="12" aria-pressed="false">Dick</button>
               </div>
-              <button type="button" class="btn small" id="pad-undo">Rückgängig</button>
-              <button type="button" class="btn small" id="pad-clear">Alles löschen</button>
+              <button type="button" class="btn small" data-pad="undo">Rückgängig</button>
+              <button type="button" class="btn small" data-pad="clear">Alles löschen</button>
+              <p class="pad-hint" data-pad="hint" hidden></p>
             </div>
           </div>
           <div id="upload-area" hidden>
@@ -790,14 +800,43 @@ label.check input { width: 20px; height: 20px; margin: 0; flex: none; accent-col
     </div>
     <form class="admin-form" id="a-form" novalidate>
       <div>
-        <label class="drop" id="a-drop">
-          <input type="file" id="a-file" accept="image/*">
-          <span class="drop-hint" id="a-drop-hint">Bild auswählen<br>oder hierher ziehen</span>
-          <img id="a-preview" alt="Vorschau" hidden>
-        </label>
-        <div class="cutbar" id="a-cut" hidden>
-          <span data-cut-text role="status"></span>
-          <button type="button" class="linkish" data-cut-toggle hidden></button>
+        <div class="seg source-switch" role="group" aria-label="Bildquelle">
+          <button type="button" data-source="upload" aria-pressed="true">Bild hochladen</button>
+          <button type="button" data-source="draw" aria-pressed="false">Zeichnen</button>
+        </div>
+        <div id="a-upload-area">
+          <label class="drop" id="a-drop">
+            <input type="file" id="a-file" accept="image/*">
+            <span class="drop-hint" id="a-drop-hint">Bild auswählen<br>oder hierher ziehen</span>
+            <img id="a-preview" alt="Vorschau" hidden>
+          </label>
+          <div class="cutbar" id="a-cut" hidden>
+            <span data-cut-text role="status"></span>
+            <button type="button" class="linkish" data-cut-toggle hidden></button>
+          </div>
+        </div>
+        <div class="pad-area" id="a-draw-area" hidden>
+          <canvas class="pad" id="a-pad" width="640" height="640" aria-label="Zeichenfläche für das neue Kastenmännchen"></canvas>
+          <div class="tools">
+            <div class="seg" role="group" aria-label="Werkzeug">
+              <button type="button" data-tool="pen" aria-pressed="true">Stift</button>
+              <button type="button" data-tool="eraser" aria-pressed="false">Radierer</button>
+            </div>
+            <div class="seg" role="group" aria-label="Formen">
+              <button type="button" class="icon-btn" data-tool="line" aria-pressed="false" aria-label="Gerade Linie" title="Gerade Linie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19L20 5"/></svg></button>
+              <button type="button" class="icon-btn" data-tool="half" aria-pressed="false" aria-label="Halbkreis" title="Halbkreis"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 17a8.5 8.5 0 0 1 17 0"/></svg></button>
+              <button type="button" class="icon-btn" data-tool="circle" aria-pressed="false" aria-label="Kreis" title="Kreis"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg></button>
+            </div>
+            <div class="seg" role="group" aria-label="Strichstärke">
+              <button type="button" data-size="3" aria-pressed="false">Fein</button>
+              <button type="button" data-size="6" aria-pressed="true">Mittel</button>
+              <button type="button" data-size="12" aria-pressed="false">Dick</button>
+            </div>
+            <button type="button" class="btn small" data-pad="undo">Rückgängig</button>
+            <button type="button" class="btn small" data-pad="clear">Alles löschen</button>
+            <p class="pad-hint" data-pad="hint" hidden></p>
+          </div>
+          <p class="pad-note" id="a-pad-note" hidden>Beim Speichern ersetzt deine Zeichnung das bisherige Bild.</p>
         </div>
       </div>
       <div>
@@ -2071,7 +2110,7 @@ $('#search-input').addEventListener('keydown', e => {
 });
 $('#search-draw').addEventListener('click', () => {
   const name = newFigureName($('#search-input').value);
-  const drawBtn = $('[data-source="draw"]');
+  const drawBtn = $('#community-form [data-source="draw"]');
   if (drawBtn) drawBtn.click();
   $('#c-name').value = name;
   $('#community-form').scrollIntoView({ behavior: REDUCED_MOTION ? 'auto' : 'smooth', block: 'start' });
@@ -2178,19 +2217,29 @@ for (const d of $$('dialog')) {
   });
 }
 
-/* ---------- Zeichenfläche ---------- */
-const pad = (() => {
-  const canvas = $('#pad');
+/* ---------- Zeichenfläche (Community und Admin) ---------- */
+// Werkzeuge: Stift, Radierer und die Formen Linie, Halbkreis, Kreis.
+// Formen zieht man mit gedrückter Maus oder mit dem Finger auf und sieht sie dabei schon.
+const PAD_HINTS = {
+  line: 'Linie: vom Anfang zum Ende ziehen. Fast waagerechte, senkrechte oder schräge Linien werden ganz gerade.',
+  half: 'Halbkreis: von links nach rechts ziehen gibt einen Bogen nach oben, von rechts nach links einen Bogen nach unten.',
+  circle: 'Kreis: quer durch den Kreis ziehen, von einem Rand zum gegenüberliegenden.',
+};
+function createPad(root) {
+  const canvas = root.querySelector('canvas.pad');
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const hint = root.querySelector('[data-pad="hint"]');
   let tool = 'pen', size = 6, drawing = false, pts = [], dirty = false;
+  let start = null, base = null;        // für Formen: Startpunkt und Bild davor
   const history = [];
+  const isShape = () => tool === 'line' || tool === 'half' || tool === 'circle';
   const pos = e => {
     const r = canvas.getBoundingClientRect();
     return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
   };
   const width = e => {
-    const base = tool === 'eraser' ? size * 3 : size;
-    return e.pointerType === 'pen' && e.pressure > 0 ? base * (0.5 + e.pressure) : base;
+    const b = tool === 'eraser' ? size * 3 : size;
+    return e && e.pointerType === 'pen' && e.pressure > 0 && !isShape() ? b * (0.5 + e.pressure) : b;
   };
   const setup = e => {
     ctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
@@ -2199,17 +2248,45 @@ const pad = (() => {
     ctx.lineWidth = width(e);
   };
   const snapshot = () => { history.push(ctx.getImageData(0, 0, canvas.width, canvas.height)); if (history.length > 25) history.shift(); };
+
+  // Fast gerade Linien (bis 6° daneben) rasten waagerecht, senkrecht oder diagonal ein
+  const snapLine = (a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+    if (len < 1) return b;
+    const ang = Math.atan2(dy, dx), snapped = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4);
+    if (Math.abs(ang - snapped) > 6 * Math.PI / 180) return b;
+    return { x: a.x + Math.cos(snapped) * len, y: a.y + Math.sin(snapped) * len };
+  };
+  const drawShape = p => {
+    ctx.putImageData(base, 0, 0);
+    setup(null);
+    ctx.beginPath();
+    if (tool === 'line') {
+      const b = snapLine(start, p);
+      ctx.moveTo(start.x, start.y); ctx.lineTo(b.x, b.y);
+    } else {
+      // Die gezogene Strecke ist der Durchmesser
+      const cx = (start.x + p.x) / 2, cy = (start.y + p.y) / 2, r = Math.hypot(p.x - start.x, p.y - start.y) / 2;
+      if (tool === 'circle') ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      else { const a0 = Math.atan2(start.y - cy, start.x - cx); ctx.arc(cx, cy, r, a0, a0 + Math.PI); }
+    }
+    ctx.stroke();
+  };
+
   canvas.addEventListener('pointerdown', e => {
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     snapshot();
-    drawing = true; dirty = true;
-    const p = pos(e); pts = [p];
+    drawing = true;
+    const p = pos(e);
+    if (isShape()) { start = p; base = ctx.getImageData(0, 0, canvas.width, canvas.height); return; }
+    dirty = true; pts = [p];
     setup(e);
     ctx.beginPath(); ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill();
   });
   canvas.addEventListener('pointermove', e => {
     if (!drawing) return;
+    if (start) { drawShape(pos(e)); return; }
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     for (const ev of (evs.length ? evs : [e])) {
       pts.push(pos(ev));
@@ -2223,18 +2300,33 @@ const pad = (() => {
       ctx.stroke();
     }
   });
-  const end = () => { drawing = false; pts = []; };
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', end);
+  const end = (e, cancelled) => {
+    if (drawing && start) {
+      const p = pos(e);
+      if (cancelled || Math.hypot(p.x - start.x, p.y - start.y) < 4) {   // nur getippt: nichts zeichnen
+        ctx.putImageData(base, 0, 0);
+        history.pop();
+      } else { drawShape(p); dirty = true; }
+    }
+    drawing = false; pts = []; start = null; base = null;
+  };
+  canvas.addEventListener('pointerup', e => end(e, false));
+  canvas.addEventListener('pointercancel', e => end(e, true));
 
-  const pressOnly = (group, btn) => $$('button', group).forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
-  $$('[data-tool]').forEach(b => b.addEventListener('click', () => { tool = b.dataset.tool; pressOnly(b.parentElement, b); }));
-  $$('[data-size]').forEach(b => b.addEventListener('click', () => { size = +b.dataset.size; pressOnly(b.parentElement, b); }));
-  $('#pad-undo').addEventListener('click', () => { const s = history.pop(); if (s) ctx.putImageData(s, 0, 0); });
-  $('#pad-clear').addEventListener('click', () => { snapshot(); ctx.clearRect(0, 0, canvas.width, canvas.height); });
+  const toolBtns = root.querySelectorAll('[data-tool]'), sizeBtns = root.querySelectorAll('[data-size]');
+  const pressOnly = (list, btn) => list.forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+  toolBtns.forEach(b => b.addEventListener('click', () => {
+    tool = b.dataset.tool;
+    pressOnly(toolBtns, b);
+    if (hint) { hint.textContent = PAD_HINTS[tool] || ''; hint.hidden = !PAD_HINTS[tool]; }
+  }));
+  sizeBtns.forEach(b => b.addEventListener('click', () => { size = +b.dataset.size; pressOnly(sizeBtns, b); }));
+  root.querySelector('[data-pad="undo"]').addEventListener('click', () => { const s = history.pop(); if (s) ctx.putImageData(s, 0, 0); });
+  root.querySelector('[data-pad="clear"]').addEventListener('click', () => { snapshot(); ctx.clearRect(0, 0, canvas.width, canvas.height); });
 
   return {
     clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); history.length = 0; dirty = false; },
+    get dirty() { return dirty; },
     /* schneidet die Zeichnung zu, damit die Figur die Karte gut ausfüllt */
     async export() {
       if (!dirty) return null;
@@ -2252,7 +2344,9 @@ const pad = (() => {
       return canvasToBlob(out, 'drawing');
     },
   };
-})();
+}
+const pad = createPad($('#draw-area'));
+const aPad = createPad($('#a-draw-area'));
 
 /* ---------- Bild-Auswahl (Community und Admin) ---------- */
 function filePicker(dropSel, inputSel, previewSel, hintSel, cutSel) {
@@ -2331,9 +2425,9 @@ const aPick = filePicker('#a-drop', '#a-file', '#a-preview', '#a-drop-hint', '#a
 
 /* ---------- Community-Formular ---------- */
 let source = 'draw';
-$$('[data-source]').forEach(b => b.addEventListener('click', () => {
+$$('#community-form [data-source]').forEach(b => b.addEventListener('click', () => {
   source = b.dataset.source;
-  $$('[data-source]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  $$('#community-form [data-source]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   $('#draw-area').hidden = source !== 'draw';
   $('#upload-area').hidden = source !== 'upload';
 }));
@@ -2550,12 +2644,25 @@ $('#d-submit').addEventListener('click', async () => {
   finally { btn.disabled = false; }
 });
 
+let aSource = 'upload';
+function setAdminSource(src) {
+  aSource = src;
+  $$('#a-form [data-source]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.source === src)));
+  $('#a-upload-area').hidden = src !== 'upload';
+  $('#a-draw-area').hidden = src !== 'draw';
+  $('#a-form').classList.toggle('is-drawing', src === 'draw');
+}
+$$('#a-form [data-source]').forEach(b => b.addEventListener('click', () => setAdminSource(b.dataset.source)));
+
 function startEditing(f) {
   editing = f;
   $('#a-form-title').textContent = `„${f.name}“ bearbeiten`;
   $('#a-name').value = f.name;
   $('#a-desc').value = f.description || '';
   aPick.reset(f.image_url);
+  aPad.clear();
+  setAdminSource('upload');
+  $('#a-pad-note').hidden = false;
   $('#a-submit').textContent = 'Änderungen speichern';
   $('#a-cancel').hidden = false;
   setMsg($('#a-msg'), '');
@@ -2566,6 +2673,8 @@ function stopEditing() {
   $('#a-form-title').textContent = 'Neues Kastenmännchen für die Galerie';
   $('#a-name').value = ''; $('#a-desc').value = '';
   aPick.reset();
+  aPad.clear();
+  $('#a-pad-note').hidden = true;
   $('#a-submit').textContent = 'Figur hinzufügen';
   $('#a-cancel').hidden = true;
 }
@@ -2590,10 +2699,17 @@ onSubmit($('#a-form'), $('#a-submit'), async () => {
   const name = $('#a-name').value.trim();
   const description = $('#a-desc').value.trim();
   if (!name) { setMsg(msg, 'Die Figur braucht einen Namen.', true); return; }
-  if (!editing && !aPick.file) { setMsg(msg, 'Wähle ein Bild der Figur aus.', true); return; }
+  if (!editing && aSource === 'upload' && !aPick.file) { setMsg(msg, 'Wähle ein Bild der Figur aus.', true); return; }
+  if (!editing && aSource === 'draw' && !aPad.dirty) { setMsg(msg, 'Zeichne zuerst die Figur.', true); return; }
   btn.disabled = true; setMsg(msg, 'Speichere …');
   try {
-    const blob = aPick.file ? await aPick.blob() : null;
+    let blob = null;
+    if (aSource === 'draw') {
+      blob = await aPad.export();
+      if (!blob && !editing) throw new Error('Zeichne zuerst die Figur.');
+    } else if (aPick.file) {
+      blob = await aPick.blob();
+    }
     if (editing) {
       await store.updateFigure(editing, { name, description, blob });
       stopEditing();
