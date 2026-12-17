@@ -335,6 +335,10 @@ a:focus-visible, button:focus-visible {
 .board .pts { font: 700 1.5rem/1 'Caveat', cursive; color: var(--ink-deep); }
 .board .sub { display: block; font-size: .8rem; line-height: 1.2; }
 .board li.me { background: rgba(255, 225, 77, .45); border-radius: 8px; }
+#board-list { max-height: 32rem; overflow-y: auto; }
+#board-list:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.board li.mine-only { counter-increment: none; border: 2px dashed rgba(30, 58, 154, .6); margin-top: 6px; }
+.board li.mine-only::before { content: '–'; }
 .board-note { font-size: .92rem; }
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 14px; }
 .album figure { margin: 0; display: grid; justify-items: center; gap: 2px; text-align: center; }
@@ -456,6 +460,7 @@ footer {
       <ul class="legend" id="legend"></ul>
       <p style="margin-top: var(--sq)"><strong>Kombo:</strong> Alle 5 guten Noten hintereinander steigt dein Punkte-Multiplikator, bis höchstens ×5. Eine verpasste gute Note oder eine 5 oder 6 setzt ihn zurück.</p>
       <p><strong>Schwierigkeit:</strong> Auf „Leicht“ hast du 5 Leben, die Noten fallen langsamer und es kommen weniger Fünfen und Sechsen, dafür zählen die Punkte nur halb. Auf „Schwer“ startest du mit 2 Leben und alles kommt schneller, dafür gibt es 1,5-mal so viele Punkte. So bleibt die Bestenliste fair.</p>
+      <p><strong>Bestenliste:</strong> Jedes Gerät hat einen Platz in der Online-Bestenliste. Schaffst du ein besseres Ergebnis, ersetzt es deinen Eintrag, es zählt also dein bestes. Online stehen höchstens die besten 50. Kommst du nicht unter die 50, siehst du dein Ergebnis nur selbst.</p>
       <p><strong>Fair bleiben:</strong> Nur echte Tasten, Maus- und Fingerbewegungen steuern dein Kastenmännchen. Spielt ein Programm oder eine Browsererweiterung mit, kommt die Runde nicht in die Bestenliste.</p>
       <p><strong>Klassen:</strong> Nach 12 guten Noten wirst du versetzt, und alles fällt ein bisschen schneller. Nach Klasse 13 gibt’s das Abi mit 1.000 Extrapunkten, danach geht es im Studium weiter.</p>
     </section>
@@ -464,9 +469,10 @@ footer {
       <h2 id="h-best">Bestenliste</h2>
       <div class="cols">
         <div id="online-board">
-          <h3>Top 10 online</h3>
+          <h3>Die besten 50 online</h3>
+          <p class="board-note">Jedes Gerät hat einen Platz, es zählt dein bestes Ergebnis.</p>
           <p class="board-note" id="board-note">Wird geladen …</p>
-          <ol class="board" id="board-list"></ol>
+          <ol class="board" id="board-list" tabindex="0" aria-label="Online-Bestenliste"></ol>
         </div>
         <div>
           <h3>Deine besten Runden</h3>
@@ -626,7 +632,7 @@ const levelName = n => (n <= 13 ? `Klasse ${n}` : `Semester ${n - 13}`);
 const SAVE_KEY = 'kastenmaennchen-spiel' + (TEST ? '-test' : '');
 const Save = (() => {
   let d = null;
-  const blank = () => ({ best: null, runs: [], album: [], avatar: null, sound: true, nick: null, plays: 0, diff: 'normal' });
+  const blank = () => ({ best: null, runs: [], album: [], avatar: null, sound: true, nick: null, plays: 0, diff: 'normal', spieler: null, eintrag: null });
   function get() {
     if (d) return d;
     try { d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { d = null; }
@@ -639,6 +645,25 @@ const Save = (() => {
   function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(get())); } catch (e) { /* ohne Speicher */ } }
   return { get, save };
 })();
+
+// Zufällige Gerätekennung: entsteht erst beim ersten Eintragen in die Online-Bestenliste
+// und sorgt dafür, dass jedes Gerät nur einen Eintrag hat.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function newUuid() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+function deviceId(create) {
+  const sv = Save.get();
+  if (!UUID_RE.test(sv.spieler || '')) {
+    sv.spieler = null;
+    if (create) { sv.spieler = newUuid(); Save.save(); }
+  }
+  return sv.spieler;
+}
 
 /* ---------- Spitznamen ---------- */
 const randomNick = () => ({
@@ -705,8 +730,26 @@ const Board = {
     }
     let rows = [];
     try { rows = JSON.parse(localStorage.getItem(TEST_BOARD_KEY) || '[]'); } catch (e) { rows = []; }
+    const order = list => list.sort((a, b) => b.punkte - a.punkte || String(a.created_at).localeCompare(String(b.created_at)));
     if (fn === 'spiel_bestenliste') {
-      return rows.sort((a, b) => b.punkte - a.punkte).slice(0, body.p_anzahl || 10);
+      return order(rows).slice(0, Math.min(body.p_anzahl || 50, 50))
+        .map(r => ({ spitzname: r.spitzname, punkte: r.punkte, stufe: r.stufe, created_at: r.created_at, ich: !!body.p_spieler && r.spieler === body.p_spieler }));
+    }
+    if (fn === 'spiel_eintragen_runde' && body.p_spieler) {
+      const now = new Date().toISOString();
+      let mine = rows.find(r => r.spieler === body.p_spieler)
+        || rows.find(r => !r.spieler && r.spitzname.toLowerCase() === body.p_name.toLowerCase());
+      if (mine) mine.spieler = body.p_spieler;
+      let status;
+      if (mine && mine.punkte >= body.p_punkte) status = 'nicht_besser';
+      else if (mine) { Object.assign(mine, { spitzname: body.p_name, punkte: body.p_punkte, stufe: body.p_stufe, created_at: now }); status = 'besser'; }
+      else { mine = { spitzname: body.p_name, punkte: body.p_punkte, stufe: body.p_stufe, created_at: now, spieler: body.p_spieler }; rows.push(mine); status = 'neu'; }
+      order(rows);
+      const rang = rows.indexOf(mine) + 1;
+      if (rang > 50) status = 'raus';
+      rows = rows.slice(0, 50);
+      try { localStorage.setItem(TEST_BOARD_KEY, JSON.stringify(rows)); } catch (e) { /* egal */ }
+      return { status, spitzname: mine.spitzname, punkte: mine.punkte, stufe: mine.stufe, datum: mine.created_at, rang };
     }
     const name = fn === 'spiel_eintragen_name' || fn === 'spiel_eintragen_runde' ? body.p_name : nickText({ a: body.p_adj, n: body.p_nomen, num: body.p_nummer });
     rows.push({ spitzname: name, punkte: body.p_punkte, stufe: body.p_stufe, created_at: new Date().toISOString() });
@@ -715,7 +758,15 @@ const Board = {
   },
   async top() {
     try {
-      const rows = await this.rpc('spiel_bestenliste', { p_anzahl: 10 });
+      const sp = deviceId(false);
+      let rows;
+      try {
+        rows = await this.rpc('spiel_bestenliste', sp ? { p_anzahl: 50, p_spieler: sp } : { p_anzahl: 50 });
+      } catch (e) {
+        // Supabase-Update noch nicht ausgeführt: Liste ohne Markierung laden
+        if (sp && (e.status === 404 || e.code === 'PGRST202')) rows = await this.rpc('spiel_bestenliste', { p_anzahl: 50 });
+        else throw e;
+      }
       this.state = 'ready';
       return Array.isArray(rows) ? rows : [];
     } catch (e) {
@@ -744,7 +795,16 @@ const Board = {
   },
   async submitRound(round, name, score, level, seconds) {
     const r = await round;
-    if (r && r.id) return this.rpc('spiel_eintragen_runde', { p_runde: r.id, p_name: name, p_punkte: Math.round(score), p_stufe: level });
+    if (r && r.id) {
+      const body = { p_runde: r.id, p_name: name, p_punkte: Math.round(score), p_stufe: level };
+      try {
+        return await this.rpc('spiel_eintragen_runde', { ...body, p_spieler: deviceId(true) });
+      } catch (e) {
+        // Supabase-Update vom 17. Dezember noch nicht ausgeführt: ohne Gerät eintragen
+        if (e.status === 404 || e.code === 'PGRST202') return this.rpc('spiel_eintragen_runde', body);
+        throw e;
+      }
+    }
     if (r && r.alt) return this.submitName(name, score, level, seconds);
     throw new Error((r && r.error) || 'Diese Runde kann nicht eingetragen werden.');
   },
@@ -1631,6 +1691,22 @@ function remarkFor(note) {
     'Kopf hoch – nächste Prüfung, neues Glück!',
   ][note];
 }
+function entryMessage(res) {
+  const rang = res && res.rang;
+  switch (res && res.status) {
+    case 'besser': return `Neuer Bestwert! Dein Eintrag ist jetzt auf Platz ${rang}.`;
+    case 'nicht_besser': return `Dein Eintrag mit ${fmt(res.punkte)} Punkten ist besser und bleibt stehen (Platz ${rang}). Es zählt immer dein bestes Ergebnis.`;
+    case 'raus': return `Für die besten 50 hat es diesmal nicht gereicht (Platz ${rang}). Dein Ergebnis siehst nur du, unten in der Online-Bestenliste.`;
+    default: return rang ? `Eingetragen! Du bist auf Platz ${rang}.` : 'Eingetragen!';
+  }
+}
+// Eigenes bestes Ergebnis im Browser merken, damit man es auch außerhalb der 50 sieht
+function rememberEntry(res, name) {
+  if (!res || !res.status || !Number.isFinite(res.punkte)) return;
+  const sv = Save.get();
+  const e = { name: res.spitzname || name, punkte: res.punkte, stufe: res.stufe, datum: res.datum || new Date().toISOString() };
+  if (res.status === 'nicht_besser' || !sv.eintrag || !(sv.eintrag.punkte >= e.punkte)) { sv.eintrag = e; Save.save(); }
+}
 function roundBlocked() {
   if (TAMPERED) return 'Eine Browsererweiterung greift in das Spiel ein. Du kannst spielen, aber nicht in die Bestenliste. Für die Bestenliste spiel ohne Erweiterungen, zum Beispiel in einem privaten Fenster.';
   if (game.fake > 0) return 'In dieser Runde hat ein Programm versucht, deine Spielfigur zu steuern. Deshalb kann diese Runde nicht in die Bestenliste.';
@@ -1699,10 +1775,11 @@ function renderReport({ record, prevBest, seconds, newFigs }) {
         const res = await Board.submitRound(round, name, game.score, game.level, seconds);
         const rang = res && res.rang;
         const shown = (res && res.spitzname) || name;
+        rememberEntry(res, name);
         msg.textContent = res && res.fallback
           ? `Eingetragen als „${shown}“${rang ? ` auf Platz ${rang}` : ''}. Eigene Namen gehen, sobald die Bestenliste ihr Update hat.`
-          : (rang ? `Eingetragen! Du bist auf Platz ${rang}.` : 'Eingetragen!');
-        send.textContent = 'Eingetragen';
+          : entryMessage(res);
+        send.textContent = res && (res.status === 'nicht_besser' || res.status === 'raus') ? 'Fertig' : 'Eingetragen';
         loadBoard(shown);
       } catch (e) {
         msg.className = 'msg err';
@@ -1719,7 +1796,7 @@ function renderReport({ record, prevBest, seconds, newFigs }) {
       el('label', { for: 'nick-input', style: 'display:block;margin:0', text: 'Dein Name für die Bestenliste:' }),
       el('div', { class: 'nick' }, inp, suggest),
       el('p', { class: 'nick-hint', id: 'nick-hint',
-        text: `2 bis ${NAME_MAX} Zeichen. Der Name ist für alle sichtbar, nimm deshalb lieber einen Spitznamen als deinen echten Namen.` }),
+        text: `2 bis ${NAME_MAX} Zeichen. Der Name ist für alle sichtbar, nimm deshalb lieber einen Spitznamen als deinen echten Namen. Pro Gerät gibt es einen Eintrag, es zählt dein bestes Ergebnis.` }),
       send, msg,
     );
     box.append(form);
@@ -1754,16 +1831,26 @@ async function loadBoard(highlight) {
   try {
     const rows = await Board.top();
     list.textContent = '';
-    if (!rows.length) { note.textContent = 'Noch niemand eingetragen. Sei die oder der Erste!'; return; }
-    note.textContent = TEST ? 'Test-Modus: Diese Liste gibt es nur in deinem Browser.' : '';
+    const marks = rows.length > 0 && 'ich' in rows[0];   // neues Supabase-Update: eigener Eintrag ist markiert
+    const own = Save.get().eintrag;
+    const showOwn = marks || !rows.length;
+    note.textContent = !rows.length ? 'Noch niemand eingetragen. Sei die oder der Erste!'
+      : TEST ? 'Test-Modus: Diese Liste gibt es nur in deinem Browser.' : '';
     note.hidden = !note.textContent;
     let marked = false;
     for (const r of rows) {
-      const me = !marked && highlight && r.spitzname === highlight;
+      const me = marks ? !!r.ich : (!marked && highlight && r.spitzname === highlight);
       if (me) marked = true;
       list.append(el('li', { class: me ? 'me' : null },
-        el('span', {}, r.spitzname, el('span', { class: 'sub', text: `${levelName(r.stufe)} · ${fmtDate(r.created_at)}` })),
+        el('span', {}, r.spitzname, el('span', { class: 'sub', text: `${levelName(r.stufe)} · ${fmtDate(r.created_at)}${me && marks ? ' · das bist du' : ''}` })),
         el('span', { class: 'pts', text: fmt(r.punkte) }),
+      ));
+    }
+    // nicht unter den besten 50: nur auf dem eigenen Gerät sichtbar
+    if (showOwn && !marked && own && deviceId(false)) {
+      list.append(el('li', { class: 'me mine-only' },
+        el('span', {}, own.name, el('span', { class: 'sub', text: `${levelName(own.stufe)} · ${fmtDate(own.datum)} · nur für dich sichtbar` })),
+        el('span', { class: 'pts', text: fmt(own.punkte) }),
       ));
     }
   } catch (e) {
